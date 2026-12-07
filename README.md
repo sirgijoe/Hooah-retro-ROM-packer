@@ -51,7 +51,7 @@ On the first run for a system, `retro_packer.exe` downloads and caches `emulator
 
 ```cmd
 hua.cmd test pack_game.hua
-hua.cmd build pack_game.hua -o retro_packer.exe
+hua.cmd build pack_game.hua retro_packer.exe
 ```
 
 ## License
