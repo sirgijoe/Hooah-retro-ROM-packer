@@ -1,0 +1,7 @@
+cores/
+*.exe
+*.html
+*.nes
+*.sfc
+*.smc
+*.gba

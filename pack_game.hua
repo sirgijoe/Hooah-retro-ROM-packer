@@ -1,0 +1,350 @@
+// Portable Retro Game Packer written in Hooah (.hua)
+// Packages a ROM file into a single self-contained HTML file powered by EmulatorJS.
+// EmulatorJS fetch-interceptor pattern adapted from aciderix/portable-retro-games (MIT License).
+
+data SystemSpec
+  id Text
+  core Text
+  label Text
+end
+
+data PackArgs
+  rom Text
+  system Text
+  title Text
+  output Text
+  show_help Bool
+  show_list Bool
+end
+
+rule system_table() [SystemSpec]
+  [
+    SystemSpec("nes", "fceumm", "NES / Famicom"),
+    SystemSpec("snes", "snes9x", "Super Nintendo"),
+    SystemSpec("gb", "gambatte", "Game Boy"),
+    SystemSpec("gbc", "gambatte", "Game Boy Color"),
+    SystemSpec("gba", "mgba", "Game Boy Advance"),
+    SystemSpec("n64", "mupen64plus_next", "Nintendo 64"),
+    SystemSpec("nds", "melonds", "Nintendo DS"),
+    SystemSpec("vb", "beetle_vb", "Virtual Boy"),
+    SystemSpec("genesis", "genesis_plus_gx", "Sega Genesis / Mega Drive"),
+    SystemSpec("sms", "smsplus", "Sega Master System"),
+    SystemSpec("gg", "genesis_plus_gx", "Sega Game Gear"),
+    SystemSpec("32x", "picodrive", "Sega 32X"),
+    SystemSpec("atari2600", "stella2014", "Atari 2600"),
+    SystemSpec("atari7800", "prosystem", "Atari 7800"),
+    SystemSpec("lynx", "handy", "Atari Lynx"),
+    SystemSpec("jaguar", "virtualjaguar", "Atari Jaguar"),
+    SystemSpec("psx", "pcsx_rearmed", "PlayStation"),
+    SystemSpec("pce", "mednafen_pce", "PC Engine / TurboGrafx-16"),
+    SystemSpec("ngp", "mednafen_ngp", "Neo Geo Pocket / Color"),
+    SystemSpec("ws", "mednafen_wswan", "WonderSwan / Color"),
+    SystemSpec("coleco", "gearcoleco", "ColecoVision"),
+    SystemSpec("c64", "vice_x64sc", "Commodore 64"),
+    SystemSpec("amiga", "puae", "Commodore Amiga"),
+    SystemSpec("zxspectrum", "fuse", "ZX Spectrum"),
+    SystemSpec("cpc", "crocods", "Amstrad CPC"),
+    SystemSpec("cps1", "fbneo", "Arcade CPS-1"),
+    SystemSpec("cps2", "fbneo", "Arcade CPS-2"),
+    SystemSpec("fbneo", "fbneo", "Arcade FBNeo"),
+    SystemSpec("mame", "mame2003_plus", "Arcade MAME 2003+"),
+    SystemSpec("doom", "prboom", "DOOM (PrBoom)")
+  ]
+end
+
+>> find_system("nes").is_hold
+>> find_system("unknown").is_absent
+rule find_system(id Text) SystemSpec?
+  low = id.lower
+  each s from system_table()
+    if s.id == low
+      return Hold(s)
+    end
+  end
+  Absent
+end
+
+>> system_for_ext(".nes").or("none") == "nes"
+>> system_for_ext(".SFC").or("none") == "snes"
+>> system_for_ext(".gba").or("none") == "gba"
+>> system_for_ext(".md").or("none") == "genesis"
+>> system_for_ext(".xyz").is_absent
+rule system_for_ext(ext Text) Text?
+  e = ext.lower
+  when e
+    ".nes" => Hold("nes")
+    ".smc" => Hold("snes")
+    ".sfc" => Hold("snes")
+    ".snes" => Hold("snes")
+    ".gb" => Hold("gb")
+    ".gbc" => Hold("gbc")
+    ".gba" => Hold("gba")
+    ".n64" => Hold("n64")
+    ".z64" => Hold("n64")
+    ".v64" => Hold("n64")
+    ".nds" => Hold("nds")
+    ".vb" => Hold("vb")
+    ".md" => Hold("genesis")
+    ".gen" => Hold("genesis")
+    ".sms" => Hold("sms")
+    ".gg" => Hold("gg")
+    ".32x" => Hold("32x")
+    ".a26" => Hold("atari2600")
+    ".a78" => Hold("atari7800")
+    ".lnx" => Hold("lynx")
+    ".j64" => Hold("jaguar")
+    ".jag" => Hold("jaguar")
+    ".pce" => Hold("pce")
+    ".ngp" => Hold("ngp")
+    ".ngc" => Hold("ngp")
+    ".ws" => Hold("ws")
+    ".wsc" => Hold("ws")
+    ".col" => Hold("coleco")
+    ".d64" => Hold("c64")
+    ".prg" => Hold("c64")
+    ".crt" => Hold("c64")
+    ".adf" => Hold("amiga")
+    ".z80" => Hold("zxspectrum")
+    ".tap" => Hold("zxspectrum")
+    ".sna" => Hold("zxspectrum")
+    ".tzx" => Hold("zxspectrum")
+    ".dsk" => Hold("cpc")
+    ".wad" => Hold("doom")
+    _ => Absent
+  end
+end
+
+>> escape_html("A & B <C>") == "A &amp; B &lt;C&gt;"
+>> escape_html("Don't \"stop\"") == "Don&#39;t &quot;stop&quot;"
+rule escape_html(s Text) Text
+  out = s.replace("&", "&amp;")
+  out = out.replace("<", "&lt;")
+  out = out.replace(">", "&gt;")
+  out = out.replace("\"", "&quot;")
+  out = out.replace("'", "&#39;")
+  out
+end
+
+>> default_output("roms/mario.nes") == "mario.html"
+rule default_output(rom_path Text) Text
+  path.stem(rom_path) + ".html"
+end
+
+>> parse_args(["mario.nes"]).rom == "mario.nes"
+>> parse_args(["--system", "nes", "--title", "Super Mario", "mario.nes"]).title == "Super Mario"
+>> parse_args(["--help"]).show_help == true
+rule parse_args(args [Text]) PackArgs
+  rom = ""
+  system = ""
+  title = ""
+  output = ""
+  show_help = false
+  show_list = false
+  i = 0
+  while i < args.len
+    a = args.get(i).or("")
+    if a == "--help" or a == "-h"
+      show_help = true
+    else if a == "--list"
+      show_list = true
+    else if a == "--system" and i + 1 < args.len
+      i = i + 1
+      system = args.get(i).or("")
+    else if a == "--title" and i + 1 < args.len
+      i = i + 1
+      title = args.get(i).or("")
+    else if a == "--output" and i + 1 < args.len
+      i = i + 1
+      output = args.get(i).or("")
+    else if rom == "" and not a.starts_with("-")
+      rom = a
+    end
+    i = i + 1
+  end
+  PackArgs(rom, system, title, output, show_help, show_list)
+end
+
+rule build_html(title Text, rom_name Text, core_name Text, system_label Text, b64_rom Text, b64_core Text, ejs_css Text, ejs_js Text) Text
+  safe_title = escape_html(title)
+  safe_rom = escape_html(rom_name)
+  safe_label = escape_html(system_label)
+  head = "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
+  head = head + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">\n"
+  head = head + f"<title>{safe_title} — Portable Retro</title>\n"
+  head = head + f"<style>\n{ejs_css}\n</style>\n"
+  head = head + "<style>\n"
+  head = head + "*{box-sizing:border-box;margin:0;padding:0}"
+  head = head + "html,body{width:100%;height:100%;background:#141a10;color:#f6eed9;font-family:system-ui,-apple-system,sans-serif;overflow:hidden}"
+  head = head + "body{display:flex;flex-direction:column}"
+  head = head + "#bar{display:flex;align-items:center;justify-content:space-between;padding:8px 14px;background:#1c2416;border-bottom:1px solid #4d543c;font-size:13px}"
+  head = head + "#bar b{color:#e3c77a}#bar span{color:#b5ae96}"
+  head = head + "#stage{flex:1;min-height:0;overflow:hidden;position:relative;display:flex;align-items:center;justify-content:center;background:#0e120b}"
+  head = head + "#game{width:100%;height:100%}"
+  head = head + "</style>\n</head>\n<body>\n"
+  head = head + f"<header id=\"bar\"><div><b>{safe_title}</b> · <span>{safe_label}</span></div><span>Built with Hooah · Offline</span></header>\n"
+  head = head + "<div id=\"stage\"><div id=\"game\"></div></div>\n"
+  script = "<script>\n(function(){\n"
+  script = script + f"  var ROM_NAME = \"{safe_rom}\";\n"
+  script = script + f"  var CORE_NAME = \"{core_name}\";\n"
+  script = script + f"  var ROM_B64 = \"{b64_rom}\";\n"
+  script = script + f"  var CORE_B64 = \"{b64_core}\";\n"
+  script = script + "  function b64ToBytes(b){\n"
+  script = script + "    var bin = atob(b), len = bin.length, u8 = new Uint8Array(len);\n"
+  script = script + "    for (var i = 0; i < len; i++) u8[i] = bin.charCodeAt(i);\n"
+  script = script + "    return u8;\n"
+  script = script + "  }\n"
+  script = script + "  var romBytes = null, coreBytes = null;\n"
+  script = script + "  function getRom(){ return romBytes || (romBytes = b64ToBytes(ROM_B64)); }\n"
+  script = script + "  function getCore(){ return coreBytes || (coreBytes = b64ToBytes(CORE_B64)); }\n"
+  script = script + "  var _fetch = window.fetch;\n"
+  script = script + "  window.fetch = function(input, init){\n"
+  script = script + "    var url = typeof input === 'string' ? input : (input && input.url) || '';\n"
+  script = script + "    if (url.indexOf(CORE_NAME) !== -1 && url.indexOf('-wasm.data') !== -1) {\n"
+  script = script + "      var d = getCore();\n"
+  script = script + "      return Promise.resolve(new Response(d.buffer, { status: 200, headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': String(d.length) } }));\n"
+  script = script + "    }\n"
+  script = script + "    if (url === ROM_NAME || url.indexOf(ROM_NAME) !== -1) {\n"
+  script = script + "      var r = getRom();\n"
+  script = script + "      return Promise.resolve(new Response(r.buffer, { status: 200, headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': String(r.length) } }));\n"
+  script = script + "    }\n"
+  script = script + "    if (url.indexOf('version.json') !== -1) {\n"
+  script = script + "      return Promise.resolve(new Response('{\"current_version\":\"4.2.3\"}', { status: 200, headers: { 'Content-Type': 'application/json' } }));\n"
+  script = script + "    }\n"
+  script = script + "    if (url.indexOf('localization/') !== -1 || url.indexOf('cores/reports/') !== -1) {\n"
+  script = script + "      return Promise.resolve(new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } }));\n"
+  script = script + "    }\n"
+  script = script + "    return _fetch.apply(this, arguments);\n"
+  script = script + "  };\n"
+  script = script + "  var XHR = XMLHttpRequest.prototype, _open = XHR.open, _send = XHR.send;\n"
+  script = script + "  XHR.open = function(m, url){ this._hua_url = url || ''; return _open.apply(this, arguments); };\n"
+  script = script + "  XHR.send = function(){\n"
+  script = script + "    var url = this._hua_url, data = null, textData = null;\n"
+  script = script + "    if (url.indexOf(CORE_NAME) !== -1 && url.indexOf('-wasm.data') !== -1) data = getCore();\n"
+  script = script + "    else if (url.indexOf(ROM_NAME) !== -1) data = getRom();\n"
+  script = script + "    else if (url.indexOf('version.json') !== -1) textData = '{\"current_version\":\"4.2.3\"}';\n"
+  script = script + "    else if (url.indexOf('localization/') !== -1 || url.indexOf('cores/reports/') !== -1) textData = '{}';\n"
+  script = script + "    if (data || textData !== null) {\n"
+  script = script + "      var self = this;\n"
+  script = script + "      Object.defineProperty(self, 'readyState', { get: function(){ return 4; }, configurable: true });\n"
+  script = script + "      Object.defineProperty(self, 'status', { get: function(){ return 200; }, configurable: true });\n"
+  script = script + "      Object.defineProperty(self, 'statusText', { get: function(){ return 'OK'; }, configurable: true });\n"
+  script = script + "      Object.defineProperty(self, 'response', { get: function(){ return data ? data.buffer : textData; }, configurable: true });\n"
+  script = script + "      Object.defineProperty(self, 'responseText', { get: function(){ return textData !== null ? textData : ''; }, configurable: true });\n"
+  script = script + "      setTimeout(function(){\n"
+  script = script + "        if (data) self.dispatchEvent(new ProgressEvent('progress', { loaded: data.length, total: data.length }));\n"
+  script = script + "        self.dispatchEvent(new Event('load'));\n"
+  script = script + "        if (self.onload) self.onload();\n"
+  script = script + "        if (self.onreadystatechange) self.onreadystatechange();\n"
+  script = script + "      }, 10);\n"
+  script = script + "      return;\n"
+  script = script + "    }\n"
+  script = script + "    return _send.apply(this, arguments);\n"
+  script = script + "  };\n"
+  script = script + "  window.EJS_player = '#game';\n"
+  script = script + "  window.EJS_gameUrl = ROM_NAME;\n"
+  script = script + f"  window.EJS_core = '{core_name}';\n"
+  script = script + f"  window.EJS_gameName = \"{safe_title}\";\n"
+  script = script + "  window.EJS_color = '#e3c77a';\n"
+  script = script + "  window.EJS_pathtodata = 'https://cdn.emulatorjs.org/stable/data/';\n"
+  script = script + "  window.EJS_threads = false;\n"
+  script = script + "  window.EJS_CacheLimit = 0;\n"
+  script = script + "  window.EJS_paths = { 'version.json': URL.createObjectURL(new Blob(['{\"current_version\":\"4.2.3\"}'], { type: 'application/json' })), 'emulator.min.css': URL.createObjectURL(new Blob([''], { type: 'text/css' })) };\n"
+  script = script + "})();\n</script>\n"
+  script = script + f"<script>\n{ejs_js}\n</script>\n"
+  script = script + "<script>\n(function(){\n"
+  script = script + "  var cfg = { gameUrl: window.EJS_gameUrl, dataPath: window.EJS_pathtodata, system: window.EJS_core, gameName: window.EJS_gameName, color: window.EJS_color, startOnLoad: false, filePaths: window.EJS_paths, cacheLimit: 0, threads: false };\n"
+  script = script + "  window.EJS_emulator = new EmulatorJS(window.EJS_player, cfg);\n"
+  script = script + "})();\n</script>\n"
+  script = script + "</body>\n</html>\n"
+  head + script
+end
+
+rule print_usage(out io.Out)
+  out.print("Hooah Portable Retro Game Packer")
+  out.print("Usage:")
+  out.print("  retro_packer.exe <rom-file> [--system <id>] [--title <name>] [--output <out.html>]")
+  out.print("  retro_packer.exe --list")
+end
+
+rule main(sys) fails Text
+  parsed = parse_args(sys.args)
+  if parsed.show_help or (parsed.rom == "" and not parsed.show_list)
+    print_usage(sys.out)
+    return Pass(Nothing)
+  end
+  if parsed.show_list
+    sys.out.print("Supported systems:")
+    each s from system_table()
+      padded = s.id.pad_start(10, " ")
+      sys.out.print(f"  {padded} -> {s.label} (core: {s.core})")
+    end
+    return Pass(Nothing)
+  end
+
+  if not sys.files.exists(parsed.rom)
+    return Fail(f"ROM file not found: {parsed.rom}")
+  end
+
+  sys_id = parsed.system
+  if sys_id == ""
+    ext = path.ext(parsed.rom)
+    sys_id = system_for_ext(ext).ok_or(f"Could not detect system for extension '{ext}'. Pass --system <id>.")?
+  end
+
+  spec = find_system(sys_id).ok_or(f"Unknown system '{sys_id}'. Run with --list to see supported systems.")?
+  title = path.stem(parsed.rom)
+  if parsed.title != ""
+    title = parsed.title
+  end
+  out_path = default_output(parsed.rom)
+  if parsed.output != ""
+    out_path = parsed.output
+  end
+
+  sys.out.print(f"Packing {path.name(parsed.rom)} as {spec.label} ({spec.core})...")
+  cache_dir = "retro-packer/cores"
+  if not sys.files.exists(cache_dir)
+    sys.files.make_dir(cache_dir).or_err(f"Failed to create {cache_dir}")?
+  end
+  ejs_js_path = path.join(cache_dir, "emulator.min.js")
+  ejs_css_path = path.join(cache_dir, "emulator.min.css")
+  core_data_path = path.join(cache_dir, f"{spec.core}-wasm.data")
+  if not sys.files.exists(ejs_js_path) or not sys.files.exists(ejs_css_path) or not sys.files.exists(core_data_path)
+    sys.out.print(f"Downloading & caching EmulatorJS + {spec.core} WASM core for offline use...")
+    dl_cmd = f"powershell -NoProfile -Command \"New-Item -ItemType Directory -Force -Path '{cache_dir}' | Out-Null; if(-not(Test-Path '{ejs_js_path}')){{Invoke-WebRequest 'https://cdn.emulatorjs.org/stable/data/emulator.min.js' -OutFile '{ejs_js_path}'}}; if(-not(Test-Path '{ejs_css_path}')){{Invoke-WebRequest 'https://cdn.emulatorjs.org/stable/data/emulator.min.css' -OutFile '{ejs_css_path}'}}; if(-not(Test-Path '{core_data_path}')){{Invoke-WebRequest 'https://cdn.emulatorjs.org/stable/data/cores/{spec.core}-wasm.data' -OutFile '{core_data_path}'}}\""
+    dl_res = sys.proc.run(dl_cmd)?
+    if not dl_res.ok
+      return Fail(f"Failed to download EmulatorJS core (exit {dl_res.code})")
+    end
+  end
+
+  ejs_js = ""
+  when sys.files.read(ejs_js_path)
+    Pass(v) => ejs_js = v
+    Fail(_) => return Fail(f"Failed to read {ejs_js_path}")
+  end
+  ejs_css = ""
+  when sys.files.read(ejs_css_path)
+    Pass(v) => ejs_css = v
+    Fail(_) => return Fail(f"Failed to read {ejs_css_path}")
+  end
+
+  rom_cmd = f"powershell -NoProfile -Command \"[Convert]::ToBase64String([IO.File]::ReadAllBytes('{parsed.rom}'))\""
+  rom_res = sys.proc.run(rom_cmd)?
+  if not rom_res.ok
+    return Fail(f"ROM base64 encoding failed (exit {rom_res.code})")
+  end
+  b64_rom = rom_res.stdout.trim
+
+  core_cmd = f"powershell -NoProfile -Command \"[Convert]::ToBase64String([IO.File]::ReadAllBytes('{core_data_path}'))\""
+  core_res = sys.proc.run(core_cmd)?
+  if not core_res.ok
+    return Fail(f"Core base64 encoding failed (exit {core_res.code})")
+  end
+  b64_core = core_res.stdout.trim
+
+  html = build_html(title, path.name(parsed.rom), spec.core, spec.label, b64_rom, b64_core, ejs_css, ejs_js)
+  sys.files.write(out_path, html).or_err(f"Failed to write {out_path}")?
+  sys.out.print(f"Created {out_path} ({html.len} bytes, 100% offline)")
+  Pass(Nothing)
+end
