@@ -45,10 +45,11 @@ retro_packer.exe <rom-file> [--system <id>] [--title <name>] [--output <out.html
 retro_packer.exe --list
 ```
 
-On the first run for a system, `retro_packer.exe` downloads and caches `emulator.min.js`, `emulator.min.css`, and `<core>-wasm.data` under `retro-packer/cores/` for offline reuse.
+On the first run for a system, `retro_packer.exe` downloads and caches `emulator.min.js`, `emulator.min.css`, and `<core>-wasm.data` under `retro-packer/cores/` (relative to the folder you run it from) for offline reuse.
 
 ## Build & Test (Hooah)
 
+Needs the [Hooah](https://github.com/sirgijoe/hooah) compiler (`hua`) and a C compiler.
 ```cmd
 hua.cmd test pack_game.hua
 hua.cmd build pack_game.hua retro_packer.exe
@@ -57,3 +58,7 @@ hua.cmd build pack_game.hua retro_packer.exe
 ## License
 
 MIT License — see [LICENSE](./LICENSE). Original `portable-retro-games` concept and EmulatorJS offline-interception pattern by **aciderix** ([aciderix/portable-retro-games](https://github.com/aciderix/portable-retro-games)).
+
+### Note on bundled emulator cores
+
+This repo is MIT, but the EmulatorJS files and emulator cores that the tool downloads and embeds in your HTML keep their own licences (several cores, such as fceumm, are GPL). Check them before redistributing a packed game page.
